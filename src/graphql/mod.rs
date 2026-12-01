@@ -33,8 +33,8 @@ use axum::{Extension, Json, Router};
 use axum_extra::headers::authorization::Bearer;
 use axum_extra::headers::Authorization;
 use axum_extra::TypedHeader;
-use chrono::{Datelike, Local};
 use derive_more::{Display, Error};
+use jiff::ZonedDateTime;
 use tokio::net::TcpListener;
 use tokio::select;
 use tokio::signal::unix::{signal, SignalKind};
@@ -204,7 +204,7 @@ impl DirectoryPath {
 impl FieldSource<DirectoryField> for DirectoryPath {
     fn resolve(&self, field: &DirectoryField) -> Cow<'_, str> {
         match field {
-            DirectoryField::Year => Local::now().year().to_string().into(),
+            DirectoryField::Year => ZonedDateTime::now().year().to_string().into(),
             DirectoryField::Visit => self.instrument_session.as_str().into(),
             DirectoryField::Proposal => self
                 .instrument_session
