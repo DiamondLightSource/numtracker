@@ -1,6 +1,6 @@
 //! Compile time build information provided by built
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 use serde::Serialize;
 
 include!(concat!(env!("OUT_DIR"), "/built.rs"));
@@ -35,7 +35,7 @@ impl ServerStatus {
     pub fn new() -> Self {
         Self {
             version: PKG_VERSION.into(),
-            start_time: Local::now().to_rfc3339(),
+            start_time: ZonedDateTime::now().to_string(),
             build: GIT_COMMIT_HASH.unwrap_or("Unknown").into(),
         }
     }
