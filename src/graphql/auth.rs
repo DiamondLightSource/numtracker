@@ -43,12 +43,10 @@ pub struct AccessRequest<'a> {
     token: &'a str,
     audience: &'a str,
     proposal: u32,
-    // This should stay as visit instead of instrument session number until the
-    // rules in the authz service are updated.
-    visit: u16,
-    // This should stay as beamline instead of instrument until the rules in the authz service are
-    // updated to use instrument
-    beamline: &'a str,
+    instrument_session: u16,
+    /// The proposal's category code, e.g. "CM", checked against the proposal
+    proposal_category: String,
+    instrument: &'a str,
 }
 
 impl<'a> AccessRequest<'a> {
@@ -61,8 +59,9 @@ impl<'a> AccessRequest<'a> {
             token: token.ok_or(AuthError::Missing)?.token(),
             audience: AUDIENCE,
             proposal: instrument_session.proposal,
-            visit: instrument_session.session,
-            beamline: instrument,
+            instrument_session: instrument_session.session,
+            proposal_category: instrument_session.category,
+            instrument,
         })
     }
 }
@@ -71,10 +70,8 @@ impl<'a> AccessRequest<'a> {
 pub struct AdminRequest<'a> {
     token: &'a str,
     audience: &'a str,
-    // This should stay as beamline instead of instrument until the rules in the authz service are
-    // updated to use instrument
     #[serde(skip_serializing_if = "Option::is_none")]
-    beamline: Option<&'a str>,
+    instrument: Option<&'a str>,
 }
 
 impl<'r> AdminRequest<'r> {
@@ -82,7 +79,7 @@ impl<'r> AdminRequest<'r> {
         Ok(Self {
             token: token.ok_or(AuthError::Missing)?.token(),
             audience: AUDIENCE,
-            beamline: instrument,
+            instrument,
         })
     }
 }
@@ -92,6 +89,8 @@ struct InvalidInstrumentSession;
 
 #[cfg_attr(test, derive(Debug))]
 struct InstrumentSession {
+    /// Upper case category code, e.g. "CM" for "cm12345-1"
+    category: String,
     proposal: u32,
     session: u16,
 }
@@ -100,19 +99,27 @@ impl FromStr for InstrumentSession {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let (code_prop, vis) = s.split_once('-').ok_or(InvalidInstrumentSession)?;
-        let prop = code_prop
-            .chars()
-            .skip_while(|p| !p.is_ascii_digit())
-            .collect::<String>();
+        let digits = code_prop
+            .find(|c: char| c.is_ascii_digit())
+            .ok_or(InvalidInstrumentSession)?;
+        let (code, prop) = code_prop.split_at(digits);
         let proposal = prop.parse().map_err(|_| InvalidInstrumentSession)?;
         let session = vis.parse().map_err(|_| InvalidInstrumentSession)?;
-        Ok(Self { proposal, session })
+        if code.is_empty() {
+            return Err(InvalidInstrumentSession);
+        }
+        let category = code.to_ascii_uppercase();
+        Ok(Self {
+            category,
+            proposal,
+            session,
+        })
     }
 }
 
 pub(crate) struct PolicyCheck {
     client: reqwest::Client,
-    /// Rego query for getting admin rights
+    /// Rego query for getting admin rights on an instrument
     admin: String,
     /// Rego query for getting access rights
     access: String,
@@ -228,9 +235,11 @@ mod tests {
         let session = InstrumentSession::from_str("cm12345-1").unwrap();
         assert_eq!(session.session, 1);
         assert_eq!(session.proposal, 12345);
+        assert_eq!(session.category, "CM");
     }
 
     #[rstest]
+    #[case::no_category("12345-1")]
     #[case::no_proposal("cm-3")]
     #[case::no_session("cm12345")]
     #[case::invalid_session("cm12345-abc")]
@@ -253,9 +262,10 @@ mod tests {
                     .json_body_obj(&json!({
                         "input": {
                             "token": "token",
-                            "beamline": "i22",
-                            "visit": 4,
+                            "instrument": "i22",
+                            "instrument_session": 4,
                             "proposal": 1234,
+                            "proposal_category": "CM",
                             "audience": "account"
                         }
                     }));
@@ -284,9 +294,10 @@ mod tests {
                     .json_body_obj(&json!({
                         "input": {
                             "token": "token",
-                            "beamline": "i22",
-                            "visit": 4,
+                            "instrument": "i22",
+                            "instrument_session": 4,
                             "proposal": 1234,
+                            "proposal_category": "CM",
                             "audience": "account"
                         }
                     }));
@@ -315,9 +326,10 @@ mod tests {
                     .json_body_obj(&json!({
                         "input": {
                             "token": "token",
-                            "beamline": "i22",
-                            "visit": 4,
+                            "instrument": "i22",
+                            "instrument_session": 4,
                             "proposal": 1234,
+                            "proposal_category": "CM",
                             "audience": "account"
                         }
                     }));
@@ -346,7 +358,7 @@ mod tests {
                     .json_body_obj(&json!({
                         "input": {
                             "token": "token",
-                            "beamline": "i22",
+                            "instrument": "i22",
                             "audience": "account"
                         }
                     }));
@@ -400,9 +412,10 @@ mod tests {
                     .json_body_obj(&json!({
                         "input": {
                             "token": "token",
-                            "beamline": "i22",
+                            "instrument": "i22",
                             "proposal": 1234,
-                            "visit": 4,
+                            "proposal_category": "CM",
+                            "instrument_session": 4,
                             "audience": "account"
                         }
                     }));
@@ -434,7 +447,7 @@ mod tests {
                     .json_body_obj(&json!({
                         "input": {
                             "token": "token",
-                            "beamline": "i22",
+                            "instrument": "i22",
                             "audience": "account"
                         }
                     }));
